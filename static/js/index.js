@@ -1,120 +1,103 @@
 'use strict';
 
 (() => {
-  const toggle = document.querySelector('.menu-toggle');
-  const nav = document.getElementById('site-nav');
-  const setMenu = open => {
-    toggle.setAttribute('aria-expanded', String(open));
-    nav.classList.toggle('is-open', open);
-  };
-  toggle.addEventListener('click', () => setMenu(toggle.getAttribute('aria-expanded') !== 'true'));
-  nav.querySelectorAll('a').forEach(link => link.addEventListener('click', () => setMenu(false)));
-  document.addEventListener('click', event => {
-    if (!event.target.closest('.site-header')) setMenu(false);
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-      setMenu(false);
-      toggle.focus();
-    }
-  });
-
-  const navLinks = [...nav.querySelectorAll('a[href^="#"]')];
-  const sections = navLinks.map(link => document.querySelector(link.getAttribute('href')));
+  /* ---- Table of contents: highlight the section in view ---- */
+  const tocLinks = [...document.querySelectorAll('.toc a')];
+  const sections = tocLinks.map(link => document.querySelector(link.getAttribute('href')));
   let ticking = false;
-  const updateLocation = () => {
-    const marker = window.scrollY + 150;
-    let active = 0;
-    sections.forEach((section, index) => {
-      if (section.offsetTop <= marker) active = index;
-    });
-    navLinks.forEach((link, index) => {
-      if (index === active) link.setAttribute('aria-current', 'location');
-      else link.removeAttribute('aria-current');
+  const updateToc = () => {
+    const marker = window.scrollY + window.innerHeight * 0.3;
+    let active = -1;
+    sections.forEach((section, i) => { if (section.offsetTop <= marker) active = i; });
+    if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 2) active = sections.length - 1;
+    tocLinks.forEach((link, i) => {
+      if (i === active) {
+        link.setAttribute('aria-current', 'location');
+        // Keep the active tab visible in the horizontal mobile nav.
+        const nav = link.parentElement;
+        if (nav.scrollWidth > nav.clientWidth) {
+          nav.scrollTo({ left: link.offsetLeft - nav.clientWidth / 2 + link.offsetWidth / 2, behavior: 'smooth' });
+        }
+      } else {
+        link.removeAttribute('aria-current');
+      }
     });
     ticking = false;
   };
   window.addEventListener('scroll', () => {
-    if (!ticking) {
-      window.requestAnimationFrame(updateLocation);
-      ticking = true;
-    }
+    if (!ticking) { requestAnimationFrame(updateToc); ticking = true; }
   }, { passive: true });
-  window.addEventListener('resize', updateLocation);
-  window.addEventListener('load', updateLocation);
-  updateLocation();
+  window.addEventListener('resize', updateToc);
+  window.addEventListener('load', updateToc);
+  updateToc();
 
+  /* ---- Figure lightbox ---- */
   const dialog = document.getElementById('figure-dialog');
   const dialogImage = document.getElementById('dialog-image');
-  let figureOpener = null;
+  let opener = null;
   document.querySelectorAll('[data-figure]').forEach(link => {
     link.addEventListener('click', event => {
       if (typeof dialog.showModal !== 'function') return;
       event.preventDefault();
-      figureOpener = link;
-      const caption = link.dataset.caption;
-      document.getElementById('dialog-title').textContent = caption;
+      opener = link;
+      document.getElementById('dialog-title').textContent = link.dataset.caption;
       dialogImage.src = link.dataset.figure;
-      dialogImage.alt = caption;
+      dialogImage.alt = link.dataset.caption;
       dialog.showModal();
     });
   });
   document.getElementById('close-figure').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', event => {
-    const rect = dialog.getBoundingClientRect();
-    if (event.target === dialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)) dialog.close();
-  });
-  dialog.addEventListener('close', () => figureOpener?.focus({ preventScroll: true }));
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  dialog.addEventListener('close', () => opener?.focus({ preventScroll: true }));
 
+  /* ---- Demo recordings ---- */
   const tabs = [...document.querySelectorAll('.demo-tabs [role="tab"]')];
   const video = document.getElementById('demo-video');
   const playButton = document.getElementById('demo-play');
+  const playLabel = playButton.querySelector('span');
+  const poster = video.getAttribute('poster');
   playButton.hidden = false;
   playButton.addEventListener('click', async () => {
     try { await video.play(); }
-    catch (_) { playButton.querySelector('span').textContent = 'Try playing again'; }
+    catch (_) { playLabel.textContent = 'Try playing again'; }
   });
   video.addEventListener('play', () => { playButton.hidden = true; });
   video.addEventListener('pause', () => { playButton.hidden = false; });
-  video.addEventListener('ended', () => {
-    playButton.hidden = false;
-    playButton.querySelector('span').textContent = 'Replay recording';
-  });
-  tabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => {
-      if (tab.getAttribute('aria-selected') === 'true') return;
-      video.pause();
-      tabs.forEach(item => {
-        const selected = item === tab;
-        item.setAttribute('aria-selected', String(selected));
-        item.tabIndex = selected ? 0 : -1;
-      });
-      video.removeAttribute('poster');
-      video.src = tab.dataset.src;
-      video.setAttribute('aria-label', `Case ${tab.dataset.case}: local TMP drafting demonstration`);
-      playButton.hidden = false;
-      playButton.setAttribute('aria-label', `Play Case ${tab.dataset.case} recording`);
-      playButton.querySelector('span').textContent = 'Play recording';
-      video.load();
-      document.getElementById('demo-panel').setAttribute('aria-labelledby', tab.id);
-      document.getElementById('demo-case-label').textContent = `CASE ${tab.dataset.case}`;
-      document.getElementById('recording-link').href = tab.dataset.src;
-    });
-    tab.addEventListener('keydown', event => {
-      let next;
-      if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
-      else if (event.key === 'ArrowLeft') next = (index - 1 + tabs.length) % tabs.length;
-      else if (event.key === 'Home') next = 0;
-      else if (event.key === 'End') next = tabs.length - 1;
-      else return;
-      event.preventDefault();
-      tabs[next].focus();
-      tabs[next].click();
-    });
-  });
-  // Restore the first recording's poster when returning to its tab.
-  tabs[0].addEventListener('click', () => video.setAttribute('poster', 'static/images/demo-poster.jpg'));
+  video.addEventListener('ended', () => { playButton.hidden = false; playLabel.textContent = 'Replay recording'; });
 
+  const selectTab = tab => {
+    if (tab.getAttribute('aria-selected') === 'true') return;
+    video.pause();
+    tabs.forEach(item => {
+      const selected = item === tab;
+      item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
+    });
+    if (tab === tabs[0]) video.setAttribute('poster', poster);
+    else video.removeAttribute('poster');
+    video.src = tab.dataset.src;
+    video.setAttribute('aria-label', `Case ${tab.dataset.case}: local TMP drafting demonstration`);
+    video.load();
+    playButton.hidden = false;
+    playButton.setAttribute('aria-label', `Play Case ${tab.dataset.case} recording`);
+    playLabel.textContent = 'Play recording';
+    document.getElementById('demo-panel').setAttribute('aria-labelledby', tab.id);
+    document.getElementById('demo-case-label').textContent = `CASE ${tab.dataset.case}`;
+    document.getElementById('recording-link').href = tab.dataset.src;
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => selectTab(tab));
+    tab.addEventListener('keydown', event => {
+      const keys = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 };
+      if (!(event.key in keys)) return;
+      event.preventDefault();
+      const next = tabs[keys[event.key]];
+      next.focus();
+      selectTab(next);
+    });
+  });
+
+  /* ---- Copy BibTeX ---- */
   const copyButton = document.getElementById('copy-btn');
   const copyStatus = document.getElementById('copy-status');
   let copyTimer;
@@ -126,29 +109,22 @@
     area.style.left = '-9999px';
     document.body.appendChild(area);
     area.select();
-    let success = false;
-    try { success = document.execCommand('copy'); }
-    catch (_) { /* The status message provides a manual fallback. */ }
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { /* manual fallback below */ }
     area.remove();
     copyButton.focus({ preventScroll: true });
-    return success;
+    return ok;
   };
   copyButton.addEventListener('click', async () => {
     const text = document.getElementById('bibtex-code').textContent.trim();
-    let success = false;
+    let ok = false;
     if (navigator.clipboard && window.isSecureContext) {
-      try {
-        await navigator.clipboard.writeText(text);
-        success = true;
-      } catch (_) { /* Fall back for restricted clipboard contexts. */ }
+      try { await navigator.clipboard.writeText(text); ok = true; } catch (_) { /* fall back */ }
     }
-    if (!success) success = fallbackCopy(text);
-    copyButton.textContent = success ? 'Copied!' : 'Copy citation';
-    copyStatus.textContent = success ? 'Citation copied to clipboard.' : 'Copy was unavailable. Select and copy the BibTeX text above.';
+    if (!ok) ok = fallbackCopy(text);
+    copyButton.textContent = ok ? 'Copied!' : 'Copy';
+    copyStatus.textContent = ok ? 'Citation copied to clipboard.' : 'Copy was unavailable. Select and copy the BibTeX text above.';
     clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      copyButton.textContent = 'Copy citation';
-      copyStatus.textContent = '';
-    }, 4000);
+    copyTimer = setTimeout(() => { copyButton.textContent = 'Copy'; copyStatus.textContent = ''; }, 3000);
   });
 })();
